@@ -4,10 +4,10 @@ const UserSlice = createSlice({
     name: 'user',
     initialState: {data: null, isLoading: true},
     reducers: {
-      addUser:(state, action)=>{
+      addUser:(_state, action)=>{
         return {data: action.payload, isLoading: false};
       },
-      removeUser:(state,action)=>{
+      removeUser:()=>{
         return {data: null, isLoading: false};
       }
     }

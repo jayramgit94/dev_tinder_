@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSelector } from "react-redux";
@@ -56,6 +56,7 @@ const Profile = () => {
   const [errorMessage, setErrorMessage] = useState("");
   const [matchModal, setMatchModal] = useState({ open: false, user: null });
   const [stats, setStats] = useState(null);
+  const chatReqIdRef = useRef(0);
 
   useEffect(() => {
     api.get("user/stats")
@@ -139,6 +140,7 @@ const Profile = () => {
   };
 
   const loadChat = async (matchUser) => {
+    const reqId = ++chatReqIdRef.current;
     try {
       if (!matchUser?._id) {
         setChatError("Cannot open chat for this user right now.");
@@ -150,12 +152,16 @@ const Profile = () => {
       setChatError("");
 
       const response = await api.get(`chat/${matchUser._id}/messages`);
+      if (reqId !== chatReqIdRef.current) return;
       setChatMessages(response.data?.data || []);
     } catch (error) {
+      if (reqId !== chatReqIdRef.current) return;
       setChatError(error.message || "Failed to load chat");
       setChatMessages([]);
     } finally {
-      setChatLoading(false);
+      if (reqId === chatReqIdRef.current) {
+        setChatLoading(false);
+      }
     }
   };
 
@@ -361,7 +367,7 @@ const Profile = () => {
           >
             <SectionHeader
               label="Quick chat"
-              title={`${activeChatUser.firstName} ${activeChatUser.lastName}`}
+              title={[activeChatUser.firstName, activeChatUser.lastName].filter(Boolean).join(" ")}
             />
 
             {chatError && <Alert variant="error" className="mb-4">{chatError}</Alert>}
@@ -370,7 +376,7 @@ const Profile = () => {
               <div className="flex items-center gap-3 px-5 py-4 border-b border-border bg-surface-muted/80">
                 <Avatar src={activeChatUser.photoUrl} alt={activeChatUser.firstName} size="md" online />
                 <div>
-                  <p className="font-semibold tracking-tight">{activeChatUser.firstName} {activeChatUser.lastName}</p>
+                  <p className="font-semibold tracking-tight">{[activeChatUser.firstName, activeChatUser.lastName].filter(Boolean).join(" ")}</p>
                   <p className="text-xs text-text-muted">Matched · chat also available in Inbox</p>
                 </div>
                 <button
@@ -413,6 +419,7 @@ const Profile = () => {
                 <Input
                   className="flex-1"
                   value={chatDraft}
+                  maxLength={2000}
                   onChange={(e) => setChatDraft(e.target.value)}
                   placeholder="Type a message..."
                 />

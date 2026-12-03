@@ -4,7 +4,8 @@ import { useSelector, useDispatch } from "react-redux";
 import { motion, AnimatePresence } from "framer-motion";
 import api from "../../lib/api";
 import { removeUser } from "../../../utils/userSlice";
-import { useSocketContext } from "../../context/SocketProvider";
+import { resetFeed } from "../../../utils/FeedSlice";
+import { useSocketContext } from "../../context/useAppContexts";
 import NotificationBell from "../NotificationBell";
 import Avatar from "../ui/Avatar";
 import Badge from "../ui/Badge";
@@ -28,6 +29,7 @@ export default function AppNavbar() {
   const handleLogout = async () => {
     try { await api.post("logout"); } catch { /* proceed */ }
     dispatch(removeUser());
+    dispatch(resetFeed());
     navigate("/login", { replace: true });
   };
 

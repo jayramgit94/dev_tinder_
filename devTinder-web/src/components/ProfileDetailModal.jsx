@@ -3,23 +3,27 @@ import Avatar from "./ui/Avatar";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 
+const isSafeHttpUrl = (url) => typeof url === "string" && /^https?:\/\//i.test(url.trim());
+
 export default function ProfileDetailModal({ user, open, onClose, onConnect, onPass, onSuper, onBlock, onReport, compatibility }) {
   if (!user) return null;
 
+  const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ");
   const links = [
     { label: "GitHub", url: user.githubUrl },
     { label: "LinkedIn", url: user.linkedinUrl },
     { label: "Portfolio", url: user.portfolioUrl },
     { label: "Calendly", url: user.calendlyUrl },
-  ].filter((l) => l.url);
+  ].filter((l) => isSafeHttpUrl(l.url));
 
   return (
     <Modal isOpen={open} onClose={onClose}>
       <ModalCloseButton onClose={onClose} />
-      <div className="p-6 pt-8">
-        <div className="space-y-4">
-          <Avatar src={user.photoUrl} alt={user.firstName} size="xl" />
+      <div className="p-6 pt-8 space-y-4">
+        <div className="flex items-center gap-4">
+          <Avatar src={user.photoUrl} alt={fullName || user.firstName} size="xl" />
           <div>
+            {fullName && <h3 className="text-lg font-bold tracking-tight text-text-primary">{fullName}</h3>}
             <p className="text-sm text-text-secondary">{[user.age, user.gender, user.city].filter(Boolean).join(" · ")}</p>
             {(compatibility ?? user.compatibility) > 0 && <Badge className="mt-2">{compatibility ?? user.compatibility}% skill match</Badge>}
           </div>

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../lib/api";
 import { addUser } from "../../utils/userSlice";
+import { cn } from "../lib/utils";
 import Button from "./ui/Button";
 import Input from "./ui/Input";
 import Alert from "./ui/Alert";
@@ -11,6 +12,15 @@ import Card from "./ui/Card";
 import Badge from "./ui/Badge";
 import Avatar from "./ui/Avatar";
 import Reveal from "./motion/Reveal";
+
+const GOAL_OPTIONS = [
+  "Co-founder",
+  "Hackathon team",
+  "Open source",
+  "Mentorship",
+  "Side project",
+  "Job referral",
+];
 
 export default function ProfileEdit() {
   const user = useSelector((store) => store.user.data);
@@ -35,6 +45,19 @@ export default function ProfileEdit() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  const toggleGoal = (goal) => {
+    setLookingFor((prev) =>
+      prev.includes(goal) ? prev.filter((g) => g !== goal) : [...prev, goal],
+    );
+  };
 
   const addSkill = () => {
     const skill = skillsInput.trim();
@@ -52,16 +75,16 @@ export default function ProfileEdit() {
 
       const payload = {
         firstName: firstName.trim(),
-        lastName: lastName.trim() || undefined,
+        lastName: lastName.trim(),
         about: about.trim(),
-        age: age ? Number(age) : undefined,
-        gender: gender || undefined,
-        city: city.trim() || undefined,
-        photoUrl: photoUrl.trim() || undefined,
-        githubUrl: githubUrl.trim() || undefined,
-        linkedinUrl: linkedinUrl.trim() || undefined,
-        portfolioUrl: portfolioUrl.trim() || undefined,
-        calendlyUrl: calendlyUrl.trim() || undefined,
+        age: age ? Number(age) : "",
+        gender: gender || "",
+        city: city.trim(),
+        photoUrl: photoUrl.trim(),
+        githubUrl: githubUrl.trim(),
+        linkedinUrl: linkedinUrl.trim(),
+        portfolioUrl: portfolioUrl.trim(),
+        calendlyUrl: calendlyUrl.trim(),
         lookingFor,
         readReceipts,
         skills,
@@ -70,7 +93,7 @@ export default function ProfileEdit() {
       const res = await api.patch("profile/edit", payload);
       dispatch(addUser(res.data.user));
       setSuccess("Profile updated successfully");
-      setTimeout(() => navigate("/app/profile"), 800);
+      redirectTimerRef.current = setTimeout(() => navigate("/app/profile"), 800);
     } catch (err) {
       setError(err.message || "Failed to update profile");
     } finally {
@@ -154,6 +177,27 @@ export default function ProfileEdit() {
               <input type="checkbox" checked={readReceipts} onChange={(e) => setReadReceipts(e.target.checked)} />
               Show read receipts to matches
             </label>
+
+            <div>
+              <p className="text-sm font-medium mb-2.5 text-text-primary">Looking for</p>
+              <div className="flex flex-wrap gap-2">
+                {GOAL_OPTIONS.map((goal) => (
+                  <button
+                    key={goal}
+                    type="button"
+                    onClick={() => toggleGoal(goal)}
+                    className={cn(
+                      "px-3.5 py-1.5 rounded-full text-xs border transition-all duration-200",
+                      lookingFor.includes(goal)
+                        ? "bg-brand-50 border-brand-300 text-brand-700 shadow-sm dark:bg-brand-50/25 dark:border-brand-400 dark:text-brand-300"
+                        : "border-border text-text-secondary hover:border-brand-200",
+                    )}
+                  >
+                    {goal}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div>
               <div className="flex gap-2">

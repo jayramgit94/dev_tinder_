@@ -9,4 +9,7 @@ const reportSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+reportSchema.index({ reportedId: 1, createdAt: -1 });
+reportSchema.index({ reporterId: 1, reportedId: 1 });
+
 module.exports = mongoose.model("Report", reportSchema);

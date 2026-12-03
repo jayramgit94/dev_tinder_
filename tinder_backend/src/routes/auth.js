@@ -3,7 +3,6 @@ const authRouter = express.Router();
 const { validateSignupdata } = require("../utils/validation");
 const User = require("../models/user");
 const bcrypt = require("bcrypt");
-const jwt = require("jsonwebtoken");
 
 const DEMO_ACCOUNT = {
   firstName: "Demo",
@@ -19,6 +18,15 @@ const DEMO_ACCOUNT = {
   onboardingComplete: true,
 };
 
+const getCookieOptions = () => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const sameSite = process.env.VERCEL ? "lax" : isProduction ? "none" : "lax";
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite,
+  };
+};
 
 authRouter.post("/signup", async (req, res) => {
   try {
@@ -49,7 +57,12 @@ authRouter.post("/signup", async (req, res) => {
       user: userObj,
     });
   } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).send("A user with this email already exists");
+    }
+
     if (
+      err.name === "ValidationError" ||
       err.message === "first name, email and password are required" ||
       err.message === "invalid input data type" ||
       err.message.includes("first name should be between") ||
@@ -66,16 +79,28 @@ authRouter.post("/signup", async (req, res) => {
 
 const loginHandler = async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : email;
+    const { email, password } = req.body || {};
+    if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
+      return res.status(400).send("Email and password are required");
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
     let user = await User.findOne({ email: normalizedEmail });
 
     if (!user && normalizedEmail === DEMO_ACCOUNT.email) {
       const hashedPassword = await bcrypt.hash(DEMO_ACCOUNT.password, 10);
-      user = await User.create({
-        ...DEMO_ACCOUNT,
-        password: hashedPassword,
-      });
+      try {
+        user = await User.create({
+          ...DEMO_ACCOUNT,
+          password: hashedPassword,
+        });
+      } catch (createErr) {
+        if (createErr.code === 11000) {
+          user = await User.findOne({ email: normalizedEmail });
+        } else {
+          throw createErr;
+        }
+      }
     }
 
     if (user && normalizedEmail === DEMO_ACCOUNT.email && !user.onboardingComplete) {
@@ -90,43 +115,31 @@ const loginHandler = async (req, res) => {
     const isPasswordMatch = await user.validatePassword(password);
     if (!isPasswordMatch) {
       return res.status(401).send("invalid credentials");
-    } else {
-      // create a jwt token and send to the client
-      const token = await user.getJWT();
-
-      const isProduction = process.env.NODE_ENV === "production";
-      const sameSite = process.env.VERCEL ? "lax" : isProduction ? "none" : "lax";
-
-      res.cookie("token", token, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite,
-        expires: new Date(Date.now() + 10 * 60 * 60 * 1000),
-      });
-
-      // Send a sanitized user object (exclude password)
-      const userObj = user.toObject({ getters: true, virtuals: false });
-      delete userObj.password;
-
-      return res.status(200).send({ user: userObj });
     }
+
+    const token = await user.getJWT();
+
+    res.cookie("token", token, {
+      ...getCookieOptions(),
+      expires: new Date(Date.now() + 10 * 60 * 60 * 1000),
+    });
+
+    const userObj = user.toObject({ getters: true, virtuals: false });
+    delete userObj.password;
+
+    return res.status(200).send({ user: userObj });
   } catch (err) {
     console.log("error in login", err);
-    res.status(500).send("Internal Server Error");
+    return res.status(500).send("Internal Server Error");
   }
 };
 
 authRouter.post(["/login", "/user/login", "/Login"], loginHandler);
 
-authRouter.post("/logout",async(req,res)=>{
-  const isProduction = process.env.NODE_ENV === "production";
-  const sameSite = process.env.VERCEL ? "lax" : isProduction ? "none" : "lax";
-
+authRouter.post("/logout", async (_req, res) => {
   res.cookie("token", null, {
-    expires: new Date(Date.now()),
-    httpOnly: true,
-    secure: isProduction,
-    sameSite,
+    ...getCookieOptions(),
+    expires: new Date(0),
   });
   return res.status(200).send("logout successful");
 });

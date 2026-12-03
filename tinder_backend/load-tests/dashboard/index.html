@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevTinder — Live Performance & Load Telemetry Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #131823;
+      --border: #232b3b;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #7c6cf0;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --cyan: #06b6d4;
+      --pink: #ec4899;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); display: inline-block; }
+    .dot.live { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(124, 108, 240, 0.14);
+      color: #c4b5fd;
+    }
+    main { padding: 20px 24px 48px; max-width: 1480px; margin: 0 auto; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .chart-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      margin-right: 5px;
+      background: currentColor;
+    }
+    canvas { width: 100%; height: 190px; display: block; }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 1000px) { .two-col { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+    .alert-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      margin-bottom: 6px;
+      border: 1px solid transparent;
+    }
+    .alert-critical { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .alert-warning { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+    .alert-ok { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .err-row { font-size: 12px; padding: 6px 0; border-bottom: 1px dashed var(--border); color: #fda4af; }
+    .bar-row { display: grid; grid-template-columns: 200px 1fr 90px; align-items: center; gap: 10px; margin: 7px 0; font-size: 12px; }
+    .bar-track { height: 10px; background: #1d2536; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--cyan)); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="statusDot" class="dot"></span>
+      <div>
+        <div style="font-weight:700;font-size:15px;">DevTinder Live Performance & Load Dashboard</div>
+        <div style="font-size:12px;color:var(--muted);" id="statusText">Connecting to telemetry stream...</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span class="pill" id="phasePill">Phase: idle</span>
+      <span class="pill" id="mongoPill">MongoDB: --</span>
+      <span class="pill" id="uptimePill">Uptime: 0s</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpi-grid">
+      <div class="card"><div class="kpi-label">Throughput</div><div class="kpi-value" id="kpiRps">0</div><div class="kpi-sub">req/sec (10s window)</div></div>
+      <div class="card"><div class="kpi-label">p95 / p99 Latency</div><div class="kpi-value" id="kpiLat">0 / 0 ms</div><div class="kpi-sub" id="kpiP50">p50: 0 ms · max: 0 ms</div></div>
+      <div class="card"><div class="kpi-label">Error Rate</div><div class="kpi-value" id="kpiErr">0%</div><div class="kpi-sub" id="kpiErrSub">Total: 0 / 0</div></div>
+      <div class="card"><div class="kpi-label">Active Connections</div><div class="kpi-value" id="kpiConn">0 / 0</div><div class="kpi-sub">HTTP TCP / WebSocket</div></div>
+      <div class="card"><div class="kpi-label">Node CPU / Loop p95</div><div class="kpi-value" id="kpiCpu">0%</div><div class="kpi-sub" id="kpiLoop">Loop p95: 0 ms</div></div>
+      <div class="card"><div class="kpi-label">Node RAM (RSS / Heap)</div><div class="kpi-value" id="kpiMem">0 MB</div><div class="kpi-sub" id="kpiMongoMem">Mongo Conn: --</div></div>
+    </section>
+
+    <section class="charts-grid">
+      <div class="card">
+        <div class="chart-title">
+          <span>Throughput & Connections</span>
+          <div class="legend">
+            <span style="color:var(--accent)">RPS</span>
+            <span style="color:var(--cyan)">HTTP Conns</span>
+            <span style="color:var(--pink)">WS Conns</span>
+          </div>
+        </div>
+        <canvas id="chartTraffic" width="600" height="190"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="chart-title">
+          <span>Latency Percentiles (ms)</span>
+          <div class="legend">
+            <span style="color:var(--green)">p50</span>
+            <span style="color:var(--amber)">p95</span>
+            <span style="color:var(--red)">p99</span>
+          </div>
+        </div>
+        <canvas id="chartLatency" width="600" height="190"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="chart-title">
+          <span>CPU %, Event Loop Lag & Error Rate</span>
+          <div class="legend">
+            <span style="color:var(--cyan)">CPU %</span>
+            <span style="color:var(--amber)">Loop p95 (ms)</span>
+            <span style="color:var(--red)">Err %</span>
+          </div>
+        </div>
+        <canvas id="chartResources" width="600" height="190"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="chart-title">
+          <span>Memory Usage & MongoDB Connections</span>
+          <div class="legend">
+            <span style="color:var(--accent)">RSS MB</span>
+            <span style="color:var(--green)">Heap MB</span>
+            <span style="color:var(--pink)">Mongo Conns</span>
+          </div>
+        </div>
+        <canvas id="chartMemory" width="600" height="190"></canvas>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="card">
+        <div class="chart-title"><span>Live Endpoint Breakdown (Rolling 10s)</span></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr><th>Route</th><th>RPS</th><th>p50</th><th>p95</th><th>p99</th><th>Err %</th></tr>
+            </thead>
+            <tbody id="endpointsBody">
+              <tr><td colspan="6" style="color:var(--muted);">Waiting for traffic...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="chart-title"><span>Bottleneck Detector & Failure Stream</span></div>
+        <div id="alertsBox"></div>
+        <div style="margin-top:12px;font-size:12px;font-weight:600;color:var(--muted);">Recent Failures (429 / 5xx)</div>
+        <div id="errorsBox" class="mono" style="max-height:190px;overflow-y:auto;margin-top:6px;">
+          <div style="color:var(--muted);padding:8px 0;">No failures recorded</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="chart-title">
+        <span>Recorded Load Test Results & Before/After Comparison</span>
+        <button onclick="loadSavedResults()" style="background:#1e2638;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12px;">Refresh Results</button>
+      </div>
+      <div id="resultsContainer" style="color:var(--muted);font-size:13px;">Loading saved test runs...</div>
+    </section>
+  </main>
+
+  <script>
+    const MAX_PTS = 120;
+    const series = [];
+
+    function drawMultiLine(canvasId, keys, colors) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#1f2738";
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 4; i++) {
+        const y = (h - 22) * (i / 4);
+        ctx.beginPath();
+        ctx.moveTo(42, y);
+        ctx.lineTo(w - 8, y);
+        ctx.stroke();
+      }
+
+      if (series.length < 2) return;
+
+      let maxVal = 1;
+      for (const pt of series) {
+        for (const fn of keys) {
+          const v = fn(pt) || 0;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      maxVal = maxVal * 1.15;
+
+      ctx.fillStyle = "#8b9bb4";
+      ctx.font = "11px monospace";
+      ctx.fillText(Math.round(maxVal), 4, 12);
+      ctx.fillText(Math.round(maxVal / 2), 4, (h - 22) / 2);
+      ctx.fillText("0", 4, h - 22);
+
+      keys.forEach((fn, idx) => {
+        ctx.strokeStyle = colors[idx];
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        series.forEach((pt, i) => {
+          const x = 42 + ((w - 50) * i) / (MAX_PTS - 1);
+          const y = (h - 24) - (((fn(pt) || 0) / maxVal) * (h - 32));
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      });
+    }
+
+    function updateUI(snap) {
+      const dot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      dot.className = "dot" + (snap.online ? " live" : "");
+      statusText.textContent = snap.online
+        ? `Live streaming · Last sample ${new Date(snap.ts).toLocaleTimeString()}`
+        : `Offline (${snap.error || "waiting for server"})`;
+
+      document.getElementById("phasePill").textContent = `Phase: ${snap.phase?.name || "idle"}${snap.phase?.targetVUs ? " (" + snap.phase.targetVUs + " VUs)" : ""}`;
+      document.getElementById("mongoPill").textContent = snap.mongo?.connected
+        ? `MongoDB: ${snap.mongo.connectionsCurrent ?? "?"} conns (${snap.mongo.memResidentMb ?? "?"} MB)`
+        : "MongoDB: disconnected";
+      document.getElementById("uptimePill").textContent = `Uptime: ${snap.uptimeSec || 0}s`;
+
+      const t = snap.traffic || {};
+      const l = snap.latency || {};
+      const s = snap.system || {};
+
+      document.getElementById("kpiRps").textContent = (t.rps ?? 0).toFixed(1);
+      document.getElementById("kpiLat").textContent = `${l.p95Ms ?? 0} / ${l.p99Ms ?? 0} ms`;
+      document.getElementById("kpiP50").textContent = `p50: ${l.p50Ms ?? 0} ms · max: ${l.maxMs ?? 0} ms`;
+      document.getElementById("kpiErr").textContent = `${t.errorRate ?? 0}%`;
+      document.getElementById("kpiErrSub").textContent = `429/5xx: ${t.totalErrors ?? 0} / ${t.totalRequests ?? 0}`;
+      document.getElementById("kpiConn").textContent = `${t.httpConnections ?? 0} / ${t.wsConnections ?? 0}`;
+      document.getElementById("kpiCpu").textContent = `${s.processCpuPercent ?? 0}%`;
+      document.getElementById("kpiLoop").textContent = `Loop p95: ${s.eventLoopP95Ms ?? 0} ms (max ${s.eventLoopMaxMs ?? 0})`;
+      document.getElementById("kpiMem").textContent = `${s.rssMb ?? 0} / ${s.heapUsedMb ?? 0} MB`;
+      document.getElementById("kpiMongoMem").textContent = `Mongo Active: ${snap.mongo?.activeClientsTotal ?? "--"}`;
+
+      if (snap.online) {
+        series.push(snap);
+        if (series.length > MAX_PTS) series.shift();
+      }
+
+      drawMultiLine("chartTraffic", [(d) => d.traffic?.rps, (d) => d.traffic?.httpConnections, (d) => d.traffic?.wsConnections], ["#7c6cf0", "#06b6d4", "#ec4899"]);
+      drawMultiLine("chartLatency", [(d) => d.latency?.p50Ms, (d) => d.latency?.p95Ms, (d) => d.latency?.p99Ms], ["#10b981", "#f59e0b", "#ef4444"]);
+      drawMultiLine("chartResources", [(d) => d.system?.processCpuPercent, (d) => d.system?.eventLoopP95Ms, (d) => d.traffic?.errorRate], ["#06b6d4", "#f59e0b", "#ef4444"]);
+      drawMultiLine("chartMemory", [(d) => d.system?.rssMb, (d) => d.system?.heapUsedMb, (d) => d.mongo?.connectionsCurrent], ["#7c6cf0", "#10b981", "#ec4899"]);
+
+      const tbody = document.getElementById("endpointsBody");
+      if (snap.endpoints?.length) {
+        tbody.innerHTML = snap.endpoints
+          .map((e) => `<tr><td class="mono">${e.route}</td><td>${e.rps}</td><td>${e.p50Ms}ms</td><td>${e.p95Ms}ms</td><td>${e.p99Ms}ms</td><td style="color:${e.errorRate > 1 ? "#fca5a5" : "#6ee7b7"}">${e.errorRate}%</td></tr>`)
+          .join("");
+      }
+
+      const alertsBox = document.getElementById("alertsBox");
+      if (snap.alerts?.length) {
+        alertsBox.innerHTML = snap.alerts.map((a) => `<div class="alert-item alert-${a.level}">${a.msg}</div>`).join("");
+      } else {
+        alertsBox.innerHTML = `<div class="alert-item alert-ok">Healthy — No active latency, CPU, or event-loop bottlenecks detected.</div>`;
+      }
+
+      const errorsBox = document.getElementById("errorsBox");
+      if (snap.recentErrors?.length) {
+        errorsBox.innerHTML = snap.recentErrors
+          .map((e) => `<div class="err-row">[${new Date(e.ts).toLocaleTimeString()}] ${e.status} ${e.route} (${e.durationMs}ms)</div>`)
+          .join("");
+      }
+    }
+
+    async function loadSavedResults() {
+      try {
+        const res = await fetch("/api/results");
+        const { results } = await res.json();
+        const box = document.getElementById("resultsContainer");
+        const runs = results.filter((r) => !Array.isArray(r.results) && r.phase);
+        if (!runs.length) {
+          box.textContent = "No completed load test result files yet.";
+          return;
+        }
+        runs.sort((a, b) => (a.phase + a.suite).localeCompare(b.phase + b.suite));
+        const maxRps = Math.max(...runs.map((r) => r.rps || 1), 1);
+        const byPhase = new Map();
+        for (const r of runs) {
+          if (!byPhase.has(r.phase)) byPhase.set(r.phase, {});
+          byPhase.get(r.phase)[r.suite] = r;
+        }
+        const comparisonRows = Array.from(byPhase.entries())
+          .filter(([, g]) => g.baseline && (g.optimized || g.cluster))
+          .map(([phase, g]) => {
+            const b = g.baseline;
+            const a = g.cluster || g.optimized;
+            const rpsGain = b.rps > 0 ? (((a.rps - b.rps) / b.rps) * 100).toFixed(1) : "0.0";
+            const p95Delta = b.p95Ms > 0 ? (((a.p95Ms - b.p95Ms) / b.p95Ms) * 100).toFixed(1) : "0.0";
+            return `<tr>
+              <td class="mono">${phase}</td>
+              <td>${b.rps.toFixed(1)} rps / ${b.p95Ms}ms (${b.errorRate}%)</td>
+              <td>${g.optimized ? `${g.optimized.rps.toFixed(1)} rps / ${g.optimized.p95Ms}ms (${g.optimized.errorRate}%)` : "--"}</td>
+              <td>${g.cluster ? `${g.cluster.rps.toFixed(1)} rps / ${g.cluster.p95Ms}ms (${g.cluster.errorRate}%)` : "--"}</td>
+              <td style="color:#6ee7b7;font-weight:600;">${Number(rpsGain) >= 0 ? "+" : ""}${rpsGain}% RPS · ${p95Delta}% p95</td>
+            </tr>`;
+          }).join("");
+
+        box.innerHTML = `
+          ${comparisonRows ? `
+            <div style="margin-bottom:18px;">
+              <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">Before vs After Comparison (Baseline → Single Optimized → 4-Worker Cluster)</div>
+              <div style="overflow-x:auto;">
+                <table>
+                  <thead><tr><th>Phase</th><th>Baseline (Before)</th><th>Single Optimized</th><th>4-Worker Cluster</th><th>Best Net Change</th></tr></thead>
+                  <tbody>${comparisonRows}</tbody>
+                </table>
+              </div>
+            </div>
+          ` : ""}
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Test Run</th><th>Peak VUs</th><th>RPS</th><th>p95 (ms)</th><th>p99 (ms)</th><th>Error %</th><th>CPU % / RSS</th><th>Conns (HTTP/WS/Mongo)</th></tr></thead>
+              <tbody>
+                ${runs.map((r) => `
+                  <tr>
+                    <td class="mono">${r.name || r.file}</td>
+                    <td>${r.peakVUs ?? "--"}</td>
+                    <td>${(r.rps ?? 0).toFixed(1)}</td>
+                    <td>${r.p95Ms ?? "--"}</td>
+                    <td>${r.p99Ms ?? "--"}</td>
+                    <td style="color:${(r.errorRate || 0) > 1 ? "#fca5a5" : "#6ee7b7"}">${(r.errorRate ?? 0).toFixed(2)}%</td>
+                    <td>${r.peakCpuPercent ?? "--"}% / ${r.peakRssMb ?? "--"} MB</td>
+                    <td class="mono">${r.peakHttpConns ?? 0}/${r.peakWsConns ?? 0}/${r.peakMongoConns ?? 0}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+          <div style="margin-top:16px;">
+            <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px;">Throughput Comparison (RPS)</div>
+            ${runs.map((r) => `
+              <div class="bar-row">
+                <span class="mono">${r.name || r.file}</span>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, ((r.rps || 0) / maxRps) * 100)}%"></div></div>
+                <span class="mono">${(r.rps || 0).toFixed(1)} rps</span>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } catch (err) {
+        document.getElementById("resultsContainer").textContent = "Failed to load saved results: " + err.message;
+      }
+    }
+
+    const evtSource = new EventSource("/events");
+    evtSource.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === "init") {
+        if (Array.isArray(msg.history)) {
+          msg.history.slice(-MAX_PTS).forEach((pt) => series.push(pt));
+        }
+        if (msg.latest) updateUI(msg.latest);
+      } else {
+        updateUI(msg);
+      }
+    };
+
+    loadSavedResults();
+    setInterval(loadSavedResults, 5000);
+  </script>
+</body>
+</html>

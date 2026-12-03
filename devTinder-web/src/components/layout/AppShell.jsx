@@ -4,7 +4,7 @@ import AppNavbar from "./AppNavbar";
 import Skeleton from "../ui/Skeleton";
 import useFeedPrefetch from "../../hooks/useFeedPrefetch";
 
-export function needsOnboarding(user) {
+function needsOnboarding(user) {
   return user && user.onboardingComplete !== true;
 }
 

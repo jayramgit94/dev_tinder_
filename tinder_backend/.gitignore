@@ -1,2 +1,6 @@
 node_modules/
 .env
+load-tests/results/
+monitoring/**/data/
+monitoring/prom-data/
+*.log

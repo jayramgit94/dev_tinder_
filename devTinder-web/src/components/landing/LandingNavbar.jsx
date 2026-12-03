@@ -4,7 +4,6 @@ import { useSelector } from "react-redux";
 import { motion, AnimatePresence, useScroll, useTransform } from "framer-motion";
 import Button from "../ui/Button";
 import ThemeToggle from "../ThemeToggle";
-import { cn } from "../../lib/utils";
 
 const navLinks = [
   { label: "Features", href: "#features" },

@@ -1,11 +1,18 @@
 import api from "../src/lib/api";
 import { addFeed, appendFeed } from "./FeedSlice";
-import { buildFeedQuery } from "../src/components/FeedFilters";
 
 export const FEED_PAGE_SIZE = 10;
 export const PREFETCH_THRESHOLD = 5;
 
 const EMPTY_FILTERS = { city: "", gender: "", skills: [] };
+
+export function buildFeedQuery(filters, page = 1) {
+  const params = new URLSearchParams({ page: String(page), limit: String(FEED_PAGE_SIZE) });
+  if (filters.city?.trim()) params.set("city", filters.city.trim());
+  if (filters.gender) params.set("gender", filters.gender);
+  if (filters.skills?.length) params.set("skills", filters.skills.join(","));
+  return params.toString();
+}
 
 export const prefetchUserPhotos = (users = []) => {
   users.forEach((user) => {

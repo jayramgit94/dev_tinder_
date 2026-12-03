@@ -57,8 +57,16 @@ export default function Button({
     </motion.button>
   );
 
-  if (magnetic && !disabled && !loading) {
-    return <MagneticWrap strength={0.15}>{inner}</MagneticWrap>;
+  if (magnetic) {
+    const isFullWidth = typeof className === "string" && className.includes("w-full");
+    return (
+      <MagneticWrap
+        strength={disabled || loading ? 0 : 0.15}
+        className={isFullWidth ? "w-full" : undefined}
+      >
+        {inner}
+      </MagneticWrap>
+    );
   }
 
   return inner;

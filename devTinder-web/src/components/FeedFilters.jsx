@@ -118,11 +118,3 @@ export default function FeedFilters({ filters, onChange, onApply, onReset, loadi
     </div>
   );
 }
-
-export function buildFeedQuery(filters, page = 1) {
-  const params = new URLSearchParams({ page: String(page), limit: "10" });
-  if (filters.city?.trim()) params.set("city", filters.city.trim());
-  if (filters.gender) params.set("gender", filters.gender);
-  if (filters.skills?.length) params.set("skills", filters.skills.join(","));
-  return params.toString();
-}

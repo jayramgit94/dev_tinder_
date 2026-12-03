@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { useSocketContext } from "../context/SocketProvider";
+import { useSocketContext } from "../context/useAppContexts";
 import Avatar from "./ui/Avatar";
 import { cn } from "../lib/utils";
 
@@ -22,9 +22,21 @@ export default function NotificationBell() {
 
   const handleClick = async (notification) => {
     if (!notification.readAt) {
-      await markNotificationRead(notification._id);
+      try {
+        await markNotificationRead(notification._id);
+      } catch {
+        /* keep navigation working even if mark-read fails transiently */
+      }
     }
     setOpen(false);
+  };
+
+  const handleMarkAll = async () => {
+    try {
+      await markAllNotificationsRead();
+    } catch {
+      /* silent */
+    }
   };
 
   return (
@@ -77,7 +89,7 @@ export default function NotificationBell() {
                   <button
                     type="button"
                     className="text-xs text-brand-600 hover:text-brand-700 font-medium transition-colors"
-                    onClick={markAllNotificationsRead}
+                    onClick={handleMarkAll}
                   >
                     Mark all read
                   </button>

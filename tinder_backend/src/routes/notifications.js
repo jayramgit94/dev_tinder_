@@ -1,23 +1,28 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const { userAuth } = require("../middlewares/auth");
 const Notification = require("../models/notification");
-const { populateFromUser } = require("../services/notificationService");
+const { populateNotifications } = require("../services/notificationService");
 
 const notificationsRouter = express.Router();
 
 notificationsRouter.get("/notifications", userAuth, async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit, 10) || 20, 50);
-    const notifications = await Notification.find({ userId: req.user._id })
-      .sort({ createdAt: -1 })
-      .limit(limit);
+    const rawLimit = parseInt(req.query.limit, 10);
+    const limit = Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 20, 50);
 
-    const data = await Promise.all(notifications.map(populateFromUser));
+    const [notifications, unreadCount] = await Promise.all([
+      Notification.find({ userId: req.user._id })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean(),
+      Notification.countDocuments({
+        userId: req.user._id,
+        readAt: null,
+      }),
+    ]);
 
-    const unreadCount = await Notification.countDocuments({
-      userId: req.user._id,
-      readAt: null,
-    });
+    const data = await populateNotifications(notifications);
 
     res.json({ success: true, data, unreadCount });
   } catch (error) {
@@ -27,10 +32,14 @@ notificationsRouter.get("/notifications", userAuth, async (req, res) => {
 
 notificationsRouter.patch("/notifications/:id/read", userAuth, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid notification ID" });
+    }
+
     const notification = await Notification.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
       { $set: { readAt: new Date() } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!notification) {

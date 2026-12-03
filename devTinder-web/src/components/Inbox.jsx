@@ -8,7 +8,7 @@ import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import Input from "./ui/Input";
 import { cn } from "../lib/utils";
-import { useSocketContext } from "../context/SocketProvider";
+import { useSocketContext } from "../context/useAppContexts";
 
 const MESSAGE_POLL_MS = 3000;
 
@@ -16,6 +16,8 @@ const formatMessageTime = (value) => {
   if (!value) return "";
   return new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 };
+
+const formatFullName = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(" ");
 
 const Inbox = () => {
   const currentUser = useSelector((store) => store.user.data);
@@ -30,12 +32,15 @@ const Inbox = () => {
   const [sendingMessage, setSendingMessage] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const selectedUserIdRef = useRef(selectedUser?._id);
+  const messagesReqIdRef = useRef(0);
+  const messagesEndRef = useRef(null);
 
-  selectedUserIdRef.current = selectedUser?._id;
+  useEffect(() => {
+    selectedUserIdRef.current = selectedUser?._id;
+  }, [selectedUser?._id]);
 
   const loadConversations = useCallback(async (silent = false) => {
     try {
-      if (!silent) setLoadingConversations(true);
       const response = await api.get("inbox/conversations");
       const nextConversations = response.data?.data || [];
       setConversations(nextConversations);
@@ -54,37 +59,60 @@ const Inbox = () => {
 
   const loadMessages = useCallback(async (userId, silent = false) => {
     if (!userId) return;
+    const reqId = ++messagesReqIdRef.current;
     try {
-      if (!silent) setLoadingMessages(true);
       const response = await api.get(`chat/${userId}/messages`);
+      if (reqId !== messagesReqIdRef.current) return;
       setMessages(response.data?.data || []);
       loadInboxUnread();
     } catch (error) {
+      if (reqId !== messagesReqIdRef.current) return;
       if (!silent) {
         setErrorMessage(error.message || "Failed to load messages");
         setMessages([]);
       }
     } finally {
-      if (!silent) setLoadingMessages(false);
+      if (reqId === messagesReqIdRef.current && !silent) {
+        setLoadingMessages(false);
+      }
     }
   }, [loadInboxUnread]);
 
   useEffect(() => {
-    loadConversations(false);
+    let cancelled = false;
+    const init = async () => {
+      await loadConversations(false);
+    };
+    if (!cancelled) init();
     const interval = setInterval(() => loadConversations(true), MESSAGE_POLL_MS);
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [loadConversations]);
 
   useEffect(() => {
     if (!selectedUser?._id) return undefined;
 
-    loadMessages(selectedUser._id, false);
+    let cancelled = false;
+    const init = async () => {
+      if (!cancelled) await loadMessages(selectedUser._id, false);
+    };
+    init();
+
     const interval = setInterval(
       () => loadMessages(selectedUser._id, true),
       MESSAGE_POLL_MS,
     );
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [selectedUser?._id, loadMessages]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length, selectedUser?._id]);
 
   const sendMessage = async (e) => {
     e.preventDefault();
@@ -120,7 +148,7 @@ const Inbox = () => {
           </p>
         </div>
         {mobilePanel === "chat" && (
-          <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setMobilePanel("list")}>
+          <Button variant="ghost" size="sm" className="lg:hidden" onClick={() => setMobilePanel("list")}>
             ← Back
           </Button>
         )}
@@ -181,6 +209,10 @@ const Inbox = () => {
                       : "row-hover border-l-2 border-l-transparent",
                   )}
                   onClick={() => {
+                    if (matchUser?._id !== selectedUser?._id) {
+                      setMessages([]);
+                      setLoadingMessages(true);
+                    }
                     setSelectedUser(matchUser);
                     setMobilePanel("chat");
                     setErrorMessage("");
@@ -190,7 +222,7 @@ const Inbox = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className={cn("font-medium truncate text-sm", isActive ? "text-brand-700 dark:text-brand-300" : "text-text-primary")}>
-                        {(matchUser?.firstName || "") + " " + (matchUser?.lastName || "")}
+                        {formatFullName(matchUser)}
                       </span>
                       {conversation.unreadCount > 0 && <Badge>{conversation.unreadCount}</Badge>}
                     </div>
@@ -224,7 +256,7 @@ const Inbox = () => {
                 <Avatar src={selectedUser.photoUrl} alt={selectedUser.firstName} size="md" online />
                 <div>
                   <p className="font-semibold text-text-primary tracking-tight text-sm">
-                    {(selectedUser.firstName || "") + " " + (selectedUser.lastName || "")}
+                    {formatFullName(selectedUser)}
                   </p>
                   <p className="text-xs text-text-muted">Messages refresh every few seconds</p>
                 </div>
@@ -272,12 +304,14 @@ const Inbox = () => {
                     );
                   })}
                 </AnimatePresence>
+                <div ref={messagesEndRef} />
               </div>
 
               <form onSubmit={sendMessage} className="p-4 border-t border-border bg-surface-elevated flex gap-2 items-end">
                 <Input
                   className="flex-1"
                   value={draft}
+                  maxLength={2000}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="Type a message..."
                 />

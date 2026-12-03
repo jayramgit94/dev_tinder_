@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Reveal from "../motion/Reveal";
-import { cn } from "../../lib/utils";
 
 const faqs = [
   { q: "Is DevTinder really free?", a: "Yes. The core experience — swiping, matching, and chatting — is free forever." },

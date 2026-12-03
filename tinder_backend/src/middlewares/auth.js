@@ -1,54 +1,80 @@
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const User = require("../models/user");
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const AUTH_CACHE_TTL_MS =
+  process.env.NODE_ENV === "test"
+    ? 0
+    : parseInt(process.env.AUTH_CACHE_TTL_MS || "5000", 10);
+const AUTH_CACHE_MAX = 5000;
+const authCache = new Map();
 
-const adminAuth = (req, res, next) => {
-  // logic of checking the admin is autherised
-  // if not then send err or validate
-  console.log("checked the auth function");
-
-  const token = "xyz";
-  const isAdminAuth = token === "xyz";
-  if (!isAdminAuth) {
-    res.status(401).send("unautherised data");
-  } else {
-    next();
+const getCachedUser = (userId) => {
+  if (AUTH_CACHE_TTL_MS <= 0) return null;
+  const entry = authCache.get(userId);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    authCache.delete(userId);
+    return null;
   }
+  return entry.user;
 };
 
-const userAuth = (req, res, next) => {
+const setCachedUser = (userId, user) => {
+  if (AUTH_CACHE_TTL_MS <= 0) return;
+  if (authCache.size >= AUTH_CACHE_MAX) {
+    const oldestKey = authCache.keys().next().value;
+    if (oldestKey) authCache.delete(oldestKey);
+  }
+  authCache.set(userId, { user, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+};
+
+const invalidateAuthCache = (userId) => {
+  if (userId) authCache.delete(userId.toString());
+};
+
+const userAuth = async (req, res, next) => {
   const token = req.cookies?.token;
 
   if (!token) {
     return res.status(401).json({ success: false, message: "Unauthorized" });
   }
 
-  if (!JWT_SECRET) {
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) {
     return res.status(500).json({ success: false, message: "JWT secret is not configured" });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-
-    User.findById(decoded.userId)
-      .then((user) => {
-        if (!user) {
-          return res.status(404).json({ success: false, message: "User not found" });
-        }
-
-        req.user = user;
-        next();
-      })
-      .catch(() => {
-        return res.status(500).json({ success: false, message: "Internal Server Error" });
-      });
+    decoded = jwt.verify(token, jwtSecret);
   } catch {
     return res.status(401).json({ success: false, message: "Invalid token" });
+  }
+
+  if (!decoded?.userId || !mongoose.isValidObjectId(decoded.userId)) {
+    return res.status(401).json({ success: false, message: "Invalid token" });
+  }
+
+  try {
+    const userIdStr = decoded.userId.toString();
+    let user = getCachedUser(userIdStr);
+    if (!user) {
+      user = await User.findById(decoded.userId).select("-password").lean();
+      if (!user) {
+        return res.status(404).json({ success: false, message: "User not found" });
+      }
+      setCachedUser(userIdStr, user);
+    }
+
+    req.user = user;
+    return next();
+  } catch {
+    return res.status(500).json({ success: false, message: "Internal Server Error" });
   }
 };
 
 module.exports = {
-  adminAuth,
   userAuth,
+  invalidateAuthCache,
 };

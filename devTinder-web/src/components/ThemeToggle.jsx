@@ -1,4 +1,4 @@
-import { useTheme } from "../context/ThemeContext";
+import { useTheme } from "../context/useAppContexts";
 
 export default function ThemeToggle({ className = "" }) {
   const { theme, toggle } = useTheme();

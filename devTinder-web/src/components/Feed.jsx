@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { prependFeed, removeFeed, resetFeed } from "../../utils/FeedSlice";
 import {
@@ -15,22 +15,24 @@ import Alert from "./ui/Alert";
 import Button from "./ui/Button";
 import Card from "./ui/Card";
 import Skeleton from "./ui/Skeleton";
-import { useToast } from "../context/ToastProvider";
+import { useToast } from "../context/useAppContexts";
 import api from "../lib/api";
+
+const EMPTY_FILTERS = { city: "", gender: "", skills: [] };
 
 const Feed = () => {
   const feed = useSelector((store) => store.feed);
+  const remainingUsers = useMemo(() => (Array.isArray(feed) ? feed : []), [feed]);
   const dispatch = useDispatch();
   const { toast } = useToast();
   const [errorMessage, setErrorMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(!Array.isArray(feed) || feed.length === 0);
+  const [isLoading, setIsLoading] = useState(() => !Array.isArray(feed));
   const [isSending, setIsSending] = useState(false);
   const [page, setPage] = useState(() => (Array.isArray(feed) && feed.length >= FEED_PAGE_SIZE ? 2 : 1));
   const [hasMore, setHasMore] = useState(true);
   const [total, setTotal] = useState(0);
-  const [remainingUsers, setRemainingUsers] = useState(Array.isArray(feed) ? feed : []);
-  const [filters, setFilters] = useState({ city: "", gender: "", skills: [] });
-  const [activeFilters, setActiveFilters] = useState({ city: "", gender: "", skills: [] });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [activeFilters, setActiveFilters] = useState(EMPTY_FILTERS);
   const [detailUser, setDetailUser] = useState(null);
   const [matchUser, setMatchUser] = useState(null);
   const [lastSwipe, setLastSwipe] = useState(null);
@@ -39,18 +41,29 @@ const Feed = () => {
   const deckRef = useRef(null);
   const prefetchingRef = useRef(false);
   const filtersRef = useRef(activeFilters);
-
-  filtersRef.current = activeFilters;
+  const hasMoreRef = useRef(hasMore);
+  const pageRef = useRef(page);
 
   useEffect(() => {
-    if (Array.isArray(feed)) {
-      setRemainingUsers(feed);
-      prefetchUserPhotos(feed.slice(0, 5));
+    filtersRef.current = activeFilters;
+  }, [activeFilters]);
+
+  useEffect(() => {
+    hasMoreRef.current = hasMore;
+  }, [hasMore]);
+
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
+    if (remainingUsers.length > 0) {
+      prefetchUserPhotos(remainingUsers.slice(0, 5));
     }
-  }, [feed]);
+  }, [remainingUsers]);
 
   const prefetchNextPage = useCallback(async (currentPage, filterSet = filtersRef.current) => {
-    if (prefetchingRef.current || !hasMore) return;
+    if (prefetchingRef.current || !hasMoreRef.current) return;
     prefetchingRef.current = true;
     const nextPage = currentPage + 1;
     try {
@@ -59,6 +72,8 @@ const Feed = () => {
         append: true,
         filters: filterSet,
       });
+      pageRef.current = nextPage;
+      hasMoreRef.current = result.hasMore;
       setPage(nextPage);
       setHasMore(result.hasMore);
       setTotal(result.total);
@@ -67,23 +82,26 @@ const Feed = () => {
     } finally {
       prefetchingRef.current = false;
     }
-  }, [dispatch, hasMore]);
+  }, [dispatch]);
 
   const ensureBuffer = useCallback((remainingCount, currentPage) => {
-    if (remainingCount <= PREFETCH_THRESHOLD && hasMore) {
+    if (remainingCount <= PREFETCH_THRESHOLD && hasMoreRef.current) {
       prefetchNextPage(currentPage);
     }
-  }, [hasMore, prefetchNextPage]);
+  }, [prefetchNextPage]);
 
-  const loadFeed = useCallback(async (pageNum = 1, append = false, filterSet = activeFilters) => {
+  const loadFeed = useCallback(async (pageNum = 1, append = false, filterSet = filtersRef.current) => {
     try {
       setIsLoading(!append);
+      setErrorMessage("");
       const result = await loadFeedIntoStore(dispatch, {
         page: pageNum,
         append,
         filters: filterSet,
       });
       setTotal(result.total);
+      hasMoreRef.current = result.hasMore;
+      pageRef.current = pageNum;
       setHasMore(result.hasMore);
       setPage(pageNum);
 
@@ -95,20 +113,54 @@ const Feed = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [activeFilters, dispatch, prefetchNextPage]);
+  }, [dispatch, prefetchNextPage]);
 
   useEffect(() => {
-    if (Array.isArray(feed) && feed.length > 0) {
-      setIsLoading(false);
-      ensureBuffer(feed.length, page);
-      return;
+    if (Array.isArray(feed)) {
+      if (feed.length > 0) {
+        ensureBuffer(feed.length, pageRef.current);
+      }
+      return undefined;
     }
-    loadFeed(1, false);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await loadFeedIntoStore(dispatch, {
+          page: 1,
+          append: false,
+          filters: EMPTY_FILTERS,
+        });
+        if (cancelled) return;
+        setTotal(result.total);
+        hasMoreRef.current = result.hasMore;
+        pageRef.current = 1;
+        setHasMore(result.hasMore);
+        setPage(1);
+        if (result.hasMore && result.users.length > 0) {
+          prefetchNextPage(1, EMPTY_FILTERS);
+        }
+      } catch (error) {
+        if (!cancelled) setErrorMessage(error.message || "Failed to load feed");
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Run initial feed hydration on mount only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const applyFilters = () => {
+    filtersRef.current = filters;
+    hasMoreRef.current = true;
+    pageRef.current = 1;
     setActiveFilters(filters);
     setPage(1);
+    setHasMore(true);
     setLastSwipe(null);
     setUndoAvailable(false);
     dispatch(resetFeed());
@@ -116,35 +168,34 @@ const Feed = () => {
   };
 
   const resetFilters = () => {
-    const empty = { city: "", gender: "", skills: [] };
-    setFilters(empty);
-    setActiveFilters(empty);
+    filtersRef.current = EMPTY_FILTERS;
+    hasMoreRef.current = true;
+    pageRef.current = 1;
+    setFilters(EMPTY_FILTERS);
+    setActiveFilters(EMPTY_FILTERS);
     setPage(1);
+    setHasMore(true);
     setLastSwipe(null);
     setUndoAvailable(false);
     dispatch(resetFeed());
-    loadFeed(1, false, empty);
+    loadFeed(1, false, EMPTY_FILTERS);
   };
 
   const deckLocked = isSending || deckBusy;
 
-  const afterSwipe = async (user, status, res) => {
+  const afterSwipe = (user, status, res, { isSuper = false } = {}) => {
     const matched = Boolean(res?.data?.matched);
     setLastSwipe({ user, status, matched });
     setUndoAvailable(!matched);
     dispatch(removeFeed(user._id));
-    setRemainingUsers((prev) => {
-      const next = prev.filter((u) => u._id !== user._id);
-      ensureBuffer(next.length, page);
-      return next;
-    });
+    ensureBuffer(Math.max(0, remainingUsers.length - 1), pageRef.current);
 
     if (status === "interested") {
       if (matched) {
         setMatchUser(user);
-        toast("It's a match! 🎉", "success");
+        toast(isSuper ? "Super match! ⭐" : "It's a match! 🎉", "success");
       } else {
-        toast("Connection request sent!", "success");
+        toast(isSuper ? "Super Connect sent! ⭐" : "Connection request sent!", "success");
         toast("Changed your mind? You can undo once.", "info");
       }
     } else {
@@ -157,7 +208,7 @@ const Feed = () => {
       setIsSending(true);
       setErrorMessage("");
       const res = await api.post(`request/send/${status}/${user._id}`);
-      await afterSwipe(user, status, res);
+      afterSwipe(user, status, res);
       return true;
     } catch (error) {
       setErrorMessage(error.message || "Failed to send request");
@@ -172,9 +223,7 @@ const Feed = () => {
       setIsSending(true);
       setErrorMessage("");
       const res = await api.post(`request/super/${user._id}`);
-      await afterSwipe(user, "interested", res);
-      toast(res.data?.matched ? "Super match! ⭐" : "Super Connect sent!", "success");
-      if (!res.data?.matched) toast("You can undo this swipe once.", "info");
+      afterSwipe(user, "interested", res, { isSuper: true });
       return true;
     } catch (error) {
       setErrorMessage(error.message || "Super Connect failed");
@@ -189,7 +238,6 @@ const Feed = () => {
     try {
       await api.delete(`request/undo/${lastSwipe.user._id}`);
       dispatch(prependFeed(lastSwipe.user));
-      setRemainingUsers((prev) => [lastSwipe.user, ...prev]);
       setLastSwipe(null);
       setUndoAvailable(false);
       toast("Swipe undone — profile is back", "success");
@@ -199,16 +247,24 @@ const Feed = () => {
   };
 
   const blockUser = async (user) => {
-    await api.post(`user/block/${user._id}`);
-    toast("User blocked", "success");
-    setRemainingUsers((prev) => prev.filter((u) => u._id !== user._id));
+    try {
+      await api.post(`user/block/${user._id}`);
+      dispatch(removeFeed(user._id));
+      toast("User blocked", "success");
+    } catch (err) {
+      toast(err.message || "Failed to block user", "error");
+    }
   };
 
   const reportUser = async (user) => {
     const reason = window.prompt("Reason for report?");
-    if (!reason) return;
-    await api.post("user/report", { userId: user._id, reason });
-    toast("Report submitted", "success");
+    if (!reason || !reason.trim()) return;
+    try {
+      await api.post("user/report", { userId: user._id, reason: reason.trim() });
+      toast("Report submitted", "success");
+    } catch (err) {
+      toast(err.message || "Failed to submit report", "error");
+    }
   };
 
   if (isLoading && !remainingUsers.length) {

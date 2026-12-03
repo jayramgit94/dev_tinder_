@@ -13,15 +13,29 @@ const connectDB = async () => {
     throw new Error("MONGO_URI is not set");
   }
 
-  if (cached.conn) {
+  if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
   }
 
   if (!cached.promise) {
-    cached.promise = mongoose.connect(mongoUri).then((connection) => {
-      console.log("MongoDB Connected Successfully");
-      return connection;
-    });
+    const maxPoolSize = parseInt(process.env.MONGO_POOL_SIZE || "250", 10);
+    const minPoolSize = parseInt(process.env.MONGO_MIN_POOL_SIZE || "10", 10);
+    cached.promise = mongoose
+      .connect(mongoUri, {
+        maxPoolSize,
+        minPoolSize,
+        maxIdleTimeMS: 30000,
+        serverSelectionTimeoutMS: 10000,
+      })
+      .then((connection) => {
+        console.log("MongoDB Connected Successfully");
+        return connection;
+      })
+      .catch((err) => {
+        cached.promise = null;
+        cached.conn = null;
+        throw err;
+      });
   }
 
   cached.conn = await cached.promise;

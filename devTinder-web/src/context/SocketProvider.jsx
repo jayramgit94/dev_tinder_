@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useSelector } from "react-redux";
 import api from "../lib/api";
-import { useToast } from "./ToastProvider";
+import { SocketContext, useToast } from "./useAppContexts";
 
 const POLL_MS = 5000;
-const SocketContext = createContext(null);
 
 export function SocketProvider({ children }) {
   const user = useSelector((store) => store.user.data);
@@ -59,24 +58,24 @@ export function SocketProvider({ children }) {
 
   useEffect(() => {
     if (!user?._id) {
-      setConnected(false);
-      setNotifications([]);
-      setUnreadNotifCount(0);
-      setInboxUnread(0);
       initializedRef.current = false;
       lastNotifiedIdRef.current = null;
       return undefined;
     }
 
-    loadNotifications();
-    loadInboxUnread();
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      await Promise.all([loadNotifications(), loadInboxUnread()]);
+    };
 
-    const interval = setInterval(() => {
-      loadNotifications();
-      loadInboxUnread();
-    }, POLL_MS);
+    poll();
+    const interval = setInterval(poll, POLL_MS);
 
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [user?._id, loadNotifications, loadInboxUnread]);
 
   const markNotificationRead = async (id) => {
@@ -93,13 +92,15 @@ export function SocketProvider({ children }) {
     setUnreadNotifCount(0);
   };
 
+  const hasUser = Boolean(user?._id);
+
   return (
     <SocketContext.Provider
       value={{
-        connected,
-        notifications,
-        unreadNotifCount,
-        inboxUnread,
+        connected: hasUser && connected,
+        notifications: hasUser ? notifications : [],
+        unreadNotifCount: hasUser ? unreadNotifCount : 0,
+        inboxUnread: hasUser ? inboxUnread : 0,
         loadNotifications,
         loadInboxUnread,
         markNotificationRead,
@@ -109,10 +110,4 @@ export function SocketProvider({ children }) {
       {children}
     </SocketContext.Provider>
   );
-}
-
-export function useSocketContext() {
-  const ctx = useContext(SocketContext);
-  if (!ctx) throw new Error("useSocketContext must be used within SocketProvider");
-  return ctx;
 }

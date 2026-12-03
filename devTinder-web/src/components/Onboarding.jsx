@@ -35,7 +35,7 @@ export default function Onboarding() {
   const [photoUrl, setPhotoUrl] = useState(user?.photoUrl || "");
   const [skillsInput, setSkillsInput] = useState("");
   const [skills, setSkills] = useState(user?.skills || []);
-  const [goals, setGoals] = useState([]);
+  const [goals, setGoals] = useState(user?.lookingFor || []);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -54,7 +54,10 @@ export default function Onboarding() {
 
   const canProceed = () => {
     if (step === 0) return about.trim().length >= 10;
-    if (step === 1) return age && gender;
+    if (step === 1) {
+      const numericAge = Number(age);
+      return Number.isFinite(numericAge) && numericAge >= 18 && numericAge <= 100 && Boolean(gender);
+    }
     if (step === 2) return skills.length >= 1;
     return true;
   };
@@ -64,13 +67,13 @@ export default function Onboarding() {
       setLoading(true);
       setError("");
 
-      const goalText = goals.length ? ` Looking for: ${goals.join(", ")}.` : "";
       const payload = {
-        about: about.trim() + goalText,
+        about: about.trim(),
         age: Number(age),
         gender,
-        city: city.trim() || undefined,
+        city: city.trim(),
         photoUrl: photoUrl.trim() || undefined,
+        lookingFor: goals,
         skills,
         onboardingComplete: true,
       };

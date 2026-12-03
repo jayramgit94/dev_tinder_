@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { useCallback, useState } from "react";
 import { ToastStack } from "../components/ui/Alert";
-
-const ToastContext = createContext(null);
+import { ToastContext } from "./useAppContexts";
 
 let toastId = 0;
 
@@ -27,10 +26,4 @@ export function ToastProvider({ children }) {
       <ToastStack toasts={toasts} onDismiss={dismiss} />
     </ToastContext.Provider>
   );
-}
-
-export function useToast() {
-  const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error("useToast must be used within ToastProvider");
-  return ctx;
 }

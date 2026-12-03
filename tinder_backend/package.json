@@ -11,14 +11,20 @@
   "type": "commonjs",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed": "node seedData.js",
+    "seed:bench": "node scripts/seedBenchmark.js",
+    "bench:baseline": "node scripts/baselineBenchmark.js",
+    "perf:dashboard": "node load-tests/dashboard/server.js",
+    "monitoring:start": "node monitoring/startMonitoring.js",
+    "perf:suite": "node load-tests/runSuite.js",
+    "start:cluster": "node src/clusterServer.js",
     "test:mongo": "node scripts/testMongo.js"
   },
   "dependencies": {
-    "@reduxjs/toolkit": "^2.12.0",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -29,6 +35,13 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.3.3",
     "nodemon": "^3.1.14",
+    "prom-client": "^15.1.3",
+    "socket.io": "^4.8.4",
     "validator": "^13.15.35"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^11.4.0",
+    "supertest": "^7.3.2",
+    "vitest": "^2.1.9"
   }
 }

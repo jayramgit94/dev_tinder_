@@ -17,7 +17,7 @@ function SwipeCard({ user, passOpacity, connectOpacity, onViewDetails, compact =
       <div className="h-[58%] relative bg-linear-to-br from-brand-50/80 via-surface-elevated to-violet-50/50 dark:from-brand-900/30 dark:via-surface-elevated dark:to-violet-900/20">
         <img
           src={user.photoUrl || `https://api.dicebear.com/7.x/notionists/svg?seed=${user._id}`}
-          alt={`${user.firstName} ${user.lastName}`}
+          alt={[user.firstName, user.lastName].filter(Boolean).join(" ") || "Developer"}
           className="size-full object-cover pointer-events-none"
           draggable={false}
           loading="eager"
@@ -98,25 +98,27 @@ const SwipeDeck = forwardRef(function SwipeDeck(
   const nextScale = useTransform(x, [-180, 0, 180], [0.98, 0.94, 0.98]);
   const nextOpacity = useTransform(x, [-180, 0, 180], [0.85, 0.55, 0.85]);
 
-  const [busy, setBusy] = useState(false);
+  const [busyUserId, setBusyUserId] = useState(null);
+  const busy = Boolean(user?._id && busyUserId === user._id);
 
   const setDeckBusy = useCallback(
-    (value) => {
-      setBusy(value);
+    (value, targetId = user?._id) => {
+      setBusyUserId(value && targetId ? targetId : null);
       onBusyChange?.(value);
     },
-    [onBusyChange],
+    [onBusyChange, user?._id],
   );
 
   useEffect(() => {
     x.set(0);
-    setDeckBusy(false);
-  }, [user?._id, x, setDeckBusy]);
+    onBusyChange?.(false);
+  }, [user?._id, x, onBusyChange]);
 
   const flyOut = useCallback(
     async (direction, handlerOverride) => {
       if (!user || busy || disabled) return false;
-      setDeckBusy(true);
+      const targetId = user._id;
+      setDeckBusy(true, targetId);
       const target = direction === "left" ? -FLY_OUT : FLY_OUT;
       await animate(x, target, {
         type: "spring",
@@ -130,11 +132,11 @@ const SwipeDeck = forwardRef(function SwipeDeck(
       const ok = handler ? await handler(user) : true;
       if (!ok) {
         await animate(x, 0, { type: "spring", stiffness: 420, damping: 28 });
-        setDeckBusy(false);
+        setDeckBusy(false, targetId);
         return false;
       }
       x.set(0);
-      setDeckBusy(false);
+      setDeckBusy(false, targetId);
       return true;
     },
     [user, busy, disabled, x, onSwipeLeft, onSwipeRight, setDeckBusy],
