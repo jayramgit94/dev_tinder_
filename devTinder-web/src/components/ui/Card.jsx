@@ -27,10 +27,6 @@ export default function Card({ children, className, hover = false, padding = tru
   );
 }
 
-export function CardHeader({ children, className }) {
-  return <div className={cn("mb-5", className)}>{children}</div>;
-}
-
 export function CardTitle({ children, className }) {
   return (
     <h3 className={cn("text-[17px] font-semibold text-text-primary tracking-tight", className)}>
